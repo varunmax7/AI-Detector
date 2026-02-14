@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Live Multi-Camera Object Detection</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .dashboard { display: grid; grid-template-columns: 300px 1fr; gap: 20px; }
+        .controls { background: #f8f9fa; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .video-container { position: relative; }
+        #video-feed { width: 100%; border-radius: 8px; box-shadow: 0 4px 8px rgba(0,0,0,0.2); }
+        .detection-list { margin-top: 20px; max-height: 300px; overflow-y: auto; }
+        .object-item { padding: 8px; border-bottom: 1px solid #eee; }
+        .object-item strong { color: #2c3e50; }
+        .slider-container { margin: 15px 0; }
+        .slider-label { display: flex; justify-content: space-between; }
+    </style>
+</head>
+<body>
+    <h1>Live Multi-Camera Object Detection</h1>
+
+    <div class="dashboard">
+        <div class="controls">
+            <h2>Controls</h2>
+
+            <div class="form-group">
+                <label for="camera-select">Camera Device:</label>
+                <select id="camera-select" class="form-control">
+                    {% for camera in cameras %}
+                    <option value="{{ camera }}">Camera {{ camera }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="slider-container">
+                <div class="slider-label">
+                    <span>Confidence Threshold:</span>
+                    <span id="confidence-value">0.5</span>
+                </div>
+                <input type="range" id="confidence-slider" min="0.1" max="0.9" step="0.05" value="0.5" class="slider">
+            </div>
+
+            <div class="detection-list">
+                <h3>Detected Objects</h3>
+                <div id="object-list"></div>
+            </div>
+        </div>
+
+        <div class="video-container">
+            <img id="video-feed" src="{{ url_for('video_feed', camera_index=0) }}">
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements
+        const cameraSelect = document.getElementById('camera-select');
+        const confidenceSlider = document.getElementById('confidence-slider');
+        const confidenceValue = document.getElementById('confidence-value');
+        const videoFeed = document.getElementById('video-feed');
+        const objectList = document.getElementById('object-list');
+
+        // Current state
+        let currentCamera = 0;
+        let detectionInterval;
+
+        // Initialize with first camera
+        updateCameraFeed(0);
+
+        // Camera selection handler
+        cameraSelect.addEventListener('change', (e) => {
+            currentCamera = parseInt(e.target.value);
+            updateCameraFeed(currentCamera);
+        });
+
+        // Confidence threshold handler
+        confidenceSlider.addEventListener('input', (e) => {
+            const threshold = e.target.value;
+            confidenceValue.textContent = threshold;
+            updateConfidenceThreshold(threshold);
+        });
+
+        // Update camera feed
+        function updateCameraFeed(cameraIndex) {
+            videoFeed.src = `{{ url_for('video_feed', camera_index=0) }}`.replace('0', cameraIndex);
+            startDetectionUpdates();
+        }
+
+        // Update confidence threshold via API
+        function updateConfidenceThreshold(threshold) {
+            fetch('/set_confidence', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ threshold: parseFloat(threshold) })
+            });
+        }
+
+        // Periodically update detected objects list
+        function startDetectionUpdates() {
+            clearInterval(detectionInterval);
+            updateDetectedObjects();
+            detectionInterval = setInterval(updateDetectedObjects, 1000);
+        }
+
+        // Fetch detected objects from API
+        function updateDetectedObjects() {
+            fetch('/get_detected_objects')
+                .then(response => response.json())
+                .then(objects => {
+                    objectList.innerHTML = objects.length > 0
+                        ? objects.map(obj => `
+                            <div class="object-item">
+                                <strong>${obj.label}</strong>
+                                (${(obj.confidence * 100).toFixed(1)}%)<br>
+                                Position: ${obj.position.map(p => p.toFixed(0)).join(', ')}
+                            </div>
+                          `).join('')
+                        : '<div class="object-item">No objects detected</div>';
+                });
+        }
+    </script>
+</body>
+</html>
